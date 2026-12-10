@@ -83,10 +83,11 @@ inside VS Code. To check after reloading the window:
   `needs.json` does not contain them). A setting to map types to colors could be added.
 - **README images**: the animations still show the views of the original extension. Add screenshots of the Fields /
   Links sections, the filter and the links graph (`docs/_images/`).
-- **Lint**: `npm run lint` reports Prettier errors caused by CRLF line endings on Windows (`core.autocrlf=true`).
+- **Lint**: on Windows, `npm run lint` reports Prettier errors caused by CRLF line endings (`core.autocrlf=true`);
+  the CI on Linux is not affected.
   Either set `"endOfLine": "auto"` in `.prettierrc.json` or add a `.gitattributes` with `* text=auto eol=lf`.
 - **Dependencies**: the toolchain is old (TypeScript 4.9, esbuild 0.15, `vscode` engine `^1.67.0`); update it and
   run `npm audit`.
 - **CI**: `release.yml` is adapted to this repository (see section 1), but has not run yet: check it on the next
-  tag. The other workflows inherited from the original project are not adapted: `test.yml` uses Node 16 and an old
-  xvfb action, `docs.yml` and `vsce-nightly.yml` target the original project and can be removed.
+  tag. `test.yml` compiles, lints, tests and packages on each push and pull request; the `.vsix` of each run is
+  available as an artifact of the run for 14 days.

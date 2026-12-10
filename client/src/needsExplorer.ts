@@ -586,7 +586,8 @@ export class NeedsExplorerProvider implements vscode.TreeDataProvider<vscode.Tre
 		return {
 			allNeeds: allNeeds,
 			linkTypes: getLinkTypesOfNeeds(allNeeds),
-			locate: (needId: string) => (needId in allNeeds ? this.getNeedLocation(allNeeds[needId], srcDir) : undefined)
+			locate: (needId: string) =>
+				needId in allNeeds ? this.getNeedLocation(allNeeds[needId], srcDir) : undefined
 		};
 	}
 
