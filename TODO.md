@@ -27,8 +27,24 @@ its `.vsix` file. The extension is **not yet on the VS Code Marketplace**.
    repository and issues.
 5. Once published, update the Quick Start of the README if needed (install from the Marketplace).
 
-For the next versions: bump `version` in `package.json`, add a `CHANGELOG.md` entry, commit, then
-`npx @vscode/vsce publish` and a GitHub release with the `.vsix`.
+For the next versions, the `.github/workflows/release.yml` workflow automates the release:
+
+1. Add the Marketplace token (step 2) as the **`VSCE_PAT`** secret of the repository:
+   *Settings > Secrets and variables > Actions > New repository secret*, or `gh secret set VSCE_PAT`.
+   Without it, the workflow creates the GitHub release but skips the Marketplace publication (with a warning).
+2. Bump `version` in `package.json`, add a `## X.Y.Z` entry in `CHANGELOG.md`, commit and push.
+3. Tag and push the tag:
+
+   ```
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+
+   The workflow checks that the tag matches `package.json`, packages `sphinx-needs-explorer-X.Y.Z.vsix`, creates
+   the GitHub release with the `CHANGELOG.md` section as notes, and publishes on the Marketplace.
+   A `vX.Y.Z-rc.N` tag creates a GitHub pre-release only, without Marketplace publication.
+
+The tags v0.3.6, v0.3.7 and v0.5.0 already exist: their releases were created by hand.
 
 ## 2. Optional: publish on Open VSX
 
@@ -71,9 +87,6 @@ inside VS Code. To check after reloading the window:
   Either set `"endOfLine": "auto"` in `.prettierrc.json` or add a `.gitattributes` with `* text=auto eol=lf`.
 - **Dependencies**: the toolchain is old (TypeScript 4.9, esbuild 0.15, `vscode` engine `^1.67.0`); update it and
   run `npm audit`.
-- **CI**: the workflows inherited from the original project (`.github/workflows/`) have not run on the fork (no run
-  in GitHub Actions). `release.yml` would automate the releases: on a `v*` tag it packages the `.vsix`, creates the
-  GitHub release and publishes on the Marketplace. To use it, replace its condition
-  `github.repository == 'useblocks/sphinx-needs-vscode'` with this repository, update Node 16, and add the
-  Marketplace token as the `VSCE_TOKEN` secret of the repository. `docs.yml` and `vsce-nightly.yml` target the
-  original project and can be removed.
+- **CI**: `release.yml` is adapted to this repository (see section 1), but has not run yet: check it on the next
+  tag. The other workflows inherited from the original project are not adapted: `test.yml` uses Node 16 and an old
+  xvfb action, `docs.yml` and `vsce-nightly.yml` target the original project and can be removed.

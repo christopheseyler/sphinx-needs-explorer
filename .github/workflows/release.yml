@@ -1,10 +1,10 @@
-# https://github.com/golang/vscode-go/blob/master/.github/workflows/release.yml
-
-# Create Release in Github release page:
-  # create Pre-Release when tag pushed in format: 'vX.X.X-rc.X'
-  # create Official-Release when tag pushed in format: 'vX.X.X'
-# Upload .vsix file as asset of the release
-# Publish Official-Release to Visual Studio Code Marketplace
+# Release of Sphinx-Needs Explorer, started by pushing a version tag:
+#   vX.Y.Z       official release: GitHub release + publication on the VS Code Marketplace
+#   vX.Y.Z-rc.N  pre-release: GitHub pre-release only
+# The tag must match the version of package.json (vX.Y.Z-rc.N must be based on version X.Y.Z).
+# The release notes are the "## X.Y.Z" section of CHANGELOG.md.
+# Publication on the Marketplace needs the VSCE_PAT secret (Azure DevOps token with the Marketplace > Manage
+# scope); without it the Marketplace step is skipped.
 
 name: Release
 
@@ -13,11 +13,16 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 jobs:
   release:
     name: Create release
     runs-on: ubuntu-latest
-    if: github.repository == 'useblocks/sphinx-needs-vscode'
+    if: github.repository == 'christopheseyler/sphinx-needs-explorer'
+    env:
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
     steps:
       - name: Checkout code
@@ -26,72 +31,86 @@ jobs:
       - name: Setup node
         uses: actions/setup-node@v4
         with:
-          node-version: 16
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+            server/package-lock.json
 
-      - name: Check and get release version
+      - name: Check release version
         run: |
-          TAGGED_VERSION="${GITHUB_REF/refs\/tags\/v/}"
+          TAGGED_VERSION="${GITHUB_REF_NAME#v}"
+          WRITTEN_VERSION="$(jq -r '.version' package.json)"
 
-          if [[ ! "${TAGGED_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+.*$ ]]; then
-            echo "Invalid version tag '${TAGGED_VERSION}'"
+          if [[ ! "${TAGGED_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "::error::Invalid version tag '${GITHUB_REF_NAME}', expected vX.Y.Z or vX.Y.Z-rc.N"
+            exit 1
+          fi
+          if [[ "${TAGGED_VERSION%%-*}" != "${WRITTEN_VERSION}" ]]; then
+            echo "::error::Tag '${GITHUB_REF_NAME}' does not match version '${WRITTEN_VERSION}' of package.json"
             exit 1
           fi
 
-          echo "EXT_VERSION=${TAGGED_VERSION}" >> $GITHUB_ENV
-          
-          WRITTEN_VERSION="$(cat package.json | jq '.version' -r)"
-
-          if [[ "${TAGGED_VERSION}" == *"-"* ]]; then
-            if [[ ! "${TAGGED_VERSION}" == "${WRITTEN_VERSION}"-rc.* ]]; then
-              echo "Prerelease Tag and Version in package.json are not compatible: '${TAGGED_VERSION}' vs '${WRITTEN_VERSION}'"
-              exit 1
-            fi
-            echo "EXT_ISPRERELEASE=1" >> $GITHUB_ENV
+          if [[ "${TAGGED_VERSION}" == *-rc.* ]]; then
+            echo "EXT_ISPRERELEASE=1" >> "$GITHUB_ENV"
           else
-            if [[ "${TAGGED_VERSION}" != "${WRITTEN_VERSION}" ]]; then
-              echo "Release Tag and Version written in package.json do not match: '${TAGGED_VERSION}' vs '${WRITTEN_VERSION}'"
-              exit 1
-            fi
-            echo "EXT_ISPRERELEASE=0" >> $GITHUB_ENV
+            echo "EXT_ISPRERELEASE=0" >> "$GITHUB_ENV"
           fi
+          echo "EXT_VERSION=${TAGGED_VERSION}" >> "$GITHUB_ENV"
+          echo "VSIX=sphinx-needs-explorer-${TAGGED_VERSION}.vsix" >> "$GITHUB_ENV"
 
-      - name: Stamp version
-        run: |
-          cat package.json | jq --arg VER "${{ env.EXT_VERSION }}" '.version=$VER' > /tmp/package.json 
-          cp /tmp/package.json ./package.json
-          npm ci
-          npm run vscode:prepublish
+      - name: Install dependencies
+        run: npm ci
 
       - name: Package
-        uses: lannonbr/vsce-action@3.0.0
-        with:
-          args: "package"
+        # vscode:prepublish compiles the extension before packaging
+        run: npx --yes @vscode/vsce package --out "${VSIX}"
 
-      - name: Create release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ github.ref }}
-          release_name: Release ${{ env.EXT_VERSION }}
-          draft: false
-          prerelease: ${{env.EXT_ISPRERELEASE == 1}}
+      - name: Extract release notes
+        run: |
+          VERSION="${EXT_VERSION%%-*}"
+          awk -v ver="## ${VERSION}" '
+            $0 == ver { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [[ ! -s release-notes.md ]]; then
+            echo "See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.md)." > release-notes.md
+          fi
+          cat >> release-notes.md << EOF
 
-      - name: Upload release
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./sphinx-needs-vscode-${{ env.EXT_VERSION }}.vsix
-          asset_name: sphinx-needs-vscode-${{ env.EXT_VERSION }}.vsix
-          asset_content_type: application/zip
+          ## Install
 
-      - name: Publish to VSCode Marketplace
-        if: env.EXT_ISPRERELEASE != 1 && github.repository == 'useblocks/sphinx-needs-vscode'
-        uses: lannonbr/vsce-action@3.0.0
-        with:
-          args: "publish -p $VSCE_TOKEN"
+          Download \`${VSIX}\` below and run:
+
+          \`\`\`
+          code --install-extension ${VSIX}
+          \`\`\`
+
+          If the original \`useblocks.sphinx-needs-vscode\` extension is installed, uninstall it first.
+          EOF
+
+      - name: Create GitHub release
         env:
-          VSCE_TOKEN: ${{ secrets.VSCE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+            echo "Release ${GITHUB_REF_NAME} exists, uploading the package only"
+            gh release upload "${GITHUB_REF_NAME}" "${VSIX}" --clobber
+          else
+            PRERELEASE_FLAG=""
+            if [[ "${EXT_ISPRERELEASE}" == "1" ]]; then PRERELEASE_FLAG="--prerelease"; fi
+            gh release create "${GITHUB_REF_NAME}" "${VSIX}" \
+              --title "Sphinx-Needs Explorer ${EXT_VERSION}" \
+              --notes-file release-notes.md \
+              --verify-tag ${PRERELEASE_FLAG}
+          fi
+
+      - name: Publish to VS Code Marketplace
+        if: env.EXT_ISPRERELEASE == '0' && env.VSCE_PAT != ''
+        run: npx --yes @vscode/vsce publish --packagePath "${VSIX}"
+
+      - name: Marketplace publication skipped
+        if: env.EXT_ISPRERELEASE == '0' && env.VSCE_PAT == ''
+        run: echo "::warning::VSCE_PAT secret not set, the extension was not published on the Marketplace"
