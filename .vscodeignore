@@ -29,3 +29,6 @@ Makefile
 **/tsconfig.tsBuildInfoFile
 
 nightly/
+
+*.vsix
+TODO.md

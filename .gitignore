@@ -12,3 +12,5 @@ docs/_build
 .envrc
 
 .idea
+
+*.vsix
